@@ -12,13 +12,25 @@ npm install
 
 ### Pipeline legado
 
-Coloque um único `.epub` em `input/`. Opcionalmente, coloque um único `.pdf` da mesma obra em `input/` para recuperar a lista canônica de capítulos.
+Coloque um único `.epub` em `input/books/`. Opcionalmente, coloque um único `.pdf` da mesma obra em `input/reference-files/` para recuperar a lista canônica de capítulos.
 
 ```bash
 npm start
 ```
 
-`npm start` mantém o contrato histórico: exige exatamente um EPUB em `input/`, aceita PDF opcional, gera o EPUB estruturado e escreve os relatórios em `reports/`.
+`npm start` exige exatamente um EPUB em `input/books/`, aceita PDF opcional em `input/reference-files/`, gera o EPUB estruturado e escreve os relatórios em `reports/`.
+
+### Validação para envio ao Kindle
+
+As auditorias internas do workflow não substituem o EPUBCheck oficial nem garantem a conversão pelo Send to Kindle. Para validar o arquivo gerado, a partir da raiz do projeto:
+
+```bash
+java -jar workflows/markdown-to-epub/tools/epubcheck-5.4.0/epubcheck.jar "caminho/do/livro.epub"
+```
+
+No caso verificado de um EPUB entregue como PDF pela Amazon, uma cópia com a capa convertida de WebP para JPEG e o caminho alterado de `Volume1 (1).webp` para `cover.jpg` resolveu o envio. A referência e o tipo da imagem no manifesto OPF também foram atualizados para `cover.jpg` e `image/jpeg`. Essa cópia passou no EPUBCheck sem erros ou avisos e manteve os 564 arquivos de capítulos idênticos. Isso não confirma qual das alterações resolveu a conversão da Amazon.
+
+Esse ajuste foi aplicado ao arquivo de saída; o workflow ainda não converte capas automaticamente. Arquivos gerados em `output/` não são versionados.
 
 ### Menu interativo
 
@@ -104,7 +116,7 @@ npm test
 
 A suíte inclui contratos de caixa-preta para `npm start`, cobrindo:
 
-- 0 EPUBs em `input/`
+- 0 EPUBs em `input/books/`
 - 1 EPUB sem PDF
 - múltiplos EPUBs
 - PDF explícito ausente

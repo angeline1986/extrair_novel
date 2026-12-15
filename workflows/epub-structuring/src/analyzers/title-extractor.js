@@ -1,4 +1,5 @@
 import { cleanText, isGenericTitle, isFileNameTitle, looksLikeChapterTitle } from '../utils/text-utils.js';
+import { parseChapterHeading } from '../utils/chapter-parser.js';
 
 export function extractBestTitle(doc, tocEntry, item) {
   const candidates = collectCandidates(doc, tocEntry, item);
@@ -21,6 +22,7 @@ function scoreTitle(value) {
   if (!title || isGenericTitle(title) || isFileNameTitle(title)) return 0;
   if (/^bsj$/i.test(title) || /^\*+$/.test(title)) return 0;
   if (/converted ebook/i.test(title)) return 0;
+  if (parseChapterHeading(title).matched) return 120;
   if (looksLikeChapterTitle(title)) return 100;
   if (isLikelyBodyText(title)) return 0;
   if (title.length <= 60 && title.split(' ').length <= 6) return 20;

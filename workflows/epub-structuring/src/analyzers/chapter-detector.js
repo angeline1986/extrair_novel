@@ -17,6 +17,7 @@ export function detectChapters(epub, htmlDocs, tocReport, pdfTocReport = null) {
   const issues = buildIssues(finalDocuments, sequence, Boolean(canonical));
   return {
     generatedAt: new Date().toISOString(),
+    source: canonical ? 'canonical' : 'spine',
     canonicalMapActive: Boolean(canonical),
     canonicalMapSource: pdfTocReport?.mapSource || null,
     totalDocuments: finalDocuments.length,

@@ -102,6 +102,7 @@ def print_header(title: str = "MENU PRINCIPAL") -> None:
 def print_quick_guide() -> None:
     print(color("section_main", "● ORIENTAÇÕES RÁPIDAS", bold=True))
     print(color("muted", "PDF: coloque o arquivo em workflows/pdf-to-epub/input/ e escolha 1."))
+    print(color("muted", "EPUB: coloque o arquivo em workflows/epub-structuring/input/books/ e escolha 2."))
     print(color("muted", "Markdown: escolha 5 para selecionar uma pasta de capítulos."))
     print(color("muted", "O menu lembra os dados do último livro convertido."))
     print(color("muted", "Escolha 4 para ver os EPUBs gerados."))
@@ -299,9 +300,12 @@ def action_convert_pdf_to_epub() -> None:
 
 
 def action_structure_epub() -> None:
-    input_dir = EPUB_WORKFLOW / "input"
+    input_dir = EPUB_WORKFLOW / "input" / "books"
     input_dir.mkdir(parents=True, exist_ok=True)
-    epub_files = sorted(input_dir.glob("*.epub"))
+    epub_files = sorted(
+        path for path in input_dir.iterdir()
+        if path.is_file() and path.suffix.lower() == ".epub"
+    )
     if not epub_files:
         show_error(f"Nenhum EPUB encontrado em: {input_dir}")
         show_warning("Coloque um arquivo .epub nessa pasta para estruturar/validar.")

@@ -6,6 +6,7 @@ import { collectDomChapterCandidates, isBibliographicNumberedText } from '../uti
 
 export function analyzeChapterBoundaries(epub, chapterReport) {
   const canonicalChapters = chapterReport.chapters;
+  const matchBySourceFile = chapterReport.source === 'spine' && !chapterReport.canonicalMapActive;
   if (!canonicalChapters.length) {
     return { ok: false, expectedCount: 0, foundCount: 0, averageConfidence: 0, missingChapters: [], warnings: [], rejectedCandidates: [], chapters: [] };
   }
@@ -30,7 +31,7 @@ export function analyzeChapterBoundaries(epub, chapterReport) {
   const allCandidates = [];
   for (const doc of spineDocs) {
     const $ = cheerio.load(doc.html, { xmlMode: true, decodeEntities: true });
-    const docCandidates = findChapterStartCandidates($, doc.href, doc.spineIndex);
+    const docCandidates = findChapterStartCandidates($, doc.href, doc.spineIndex, matchBySourceFile);
     allCandidates.push(...docCandidates);
   }
   
@@ -62,7 +63,11 @@ export function analyzeChapterBoundaries(epub, chapterReport) {
   }
   
   for (const candidate of allCandidates) {
-    const matched = matchToCanonicalStrict(candidate, canonicalChapters, titleFrequency);
+    // Spine chapters already identify their source document. Match the full title
+    // there, so extras, prologues and numbering restarted in another volume stay distinct.
+    const matched = matchBySourceFile
+      ? matchToSourceChapter(candidate, canonicalChapters)
+      : matchToCanonicalStrict(candidate, canonicalChapters, titleFrequency);
     if (matched) {
       const existing = matches.get(matched.chapterNumber);
       if (existing) {
@@ -161,10 +166,11 @@ export function analyzeChapterBoundaries(epub, chapterReport) {
   };
 }
 
-function findChapterStartCandidates($, href, spineIndex) {
+function findChapterStartCandidates($, href, spineIndex, includeUnnumberedHeadings = false) {
   let nodeIndex = 0;
   return collectDomChapterCandidates($, 'body', { sourceHref: href, spineIndex })
-    .filter((candidate) => hasChapterNumber(candidate.text))
+    .filter((candidate) => hasChapterNumber(candidate.text) ||
+      (includeUnnumberedHeadings && /^h[1-6]$/.test(candidate.tagName)))
     .filter((candidate) => {
       const parsed = parseChapterHeading(candidate.text);
       return candidate.combined || parsed.format !== 'numbered-punctuation' || !isBibliographicNumberedText(candidate.text);
@@ -186,6 +192,15 @@ function findChapterStartCandidates($, href, spineIndex) {
         titleDomPath: candidate.titleDomPath || null
       };
     });
+}
+
+function matchToSourceChapter(candidate, chapters) {
+  const matches = chapters.filter((chapter) =>
+    chapter.href === candidate.href &&
+    normalizeText(chapter.finalTitle || chapter.title) === normalizeText(candidate.text));
+  if (matches.length !== 1) return null;
+  const chapter = matches[0];
+  return { chapterNumber: chapter.chapterNumber, title: chapter.finalTitle || chapter.title };
 }
 
 function getContext($, el) {
