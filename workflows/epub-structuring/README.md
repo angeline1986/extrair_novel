@@ -20,6 +20,8 @@ npm start
 
 `npm start` exige exatamente um EPUB em `input/books/`, aceita PDF opcional em `input/reference-files/`, gera o EPUB estruturado e escreve os relatórios em `reports/`.
 
+Os agrupamentos do sumário original (por exemplo, volumes e partes) são preservados nos índices NAV e NCX quando os capítulos podem ser associados aos grupos pelos arquivos de origem. O relatório distingue grupos de capítulos, e a validação final verifica a hierarquia e a ordem em ambos os índices. O resultado continua sendo um único EPUB, com os volumes organizados dentro dele.
+
 ### Validação para envio ao Kindle
 
 As auditorias internas do workflow não substituem o EPUBCheck oficial nem garantem a conversão pelo Send to Kindle. Para validar o arquivo gerado, a partir da raiz do projeto:

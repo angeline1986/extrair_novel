@@ -6,6 +6,9 @@ import path from 'node:path';
 import { writeZipFile } from '../../src/utils/zip-writer.js';
 import { runFinalRegressionValidation } from '../../src/validators/final-regression-validator.js';
 import { buildValidationBaseline } from '../../src/validators/validation-baseline.js';
+import { buildNavXhtml } from '../../src/builders/nav-builder.js';
+import { buildNcx } from '../../src/builders/ncx-builder.js';
+import { analyzeToc } from '../../src/analyzers/toc-analyzer.js';
 
 test('final regression validator reads dynamic expectation from persistent baseline', () => {
   const dir = fixtureDir();
@@ -72,6 +75,43 @@ test('final regression validator blocks inconsistent persistent baseline', () =>
   const report = runFinalRegressionValidation(dir, epub, { baselinePath });
   assert.equal(report.ok, false);
   assert.ok(report.errors.some((error) => error.code === 'VALIDATION_BASELINE'));
+});
+
+test('final regression validates volume hierarchy in both indexes independently of chapter count', () => {
+  const dir = fixtureDir();
+  writeReports(dir, 3);
+  const chapters = [1, 2, 3].map((number) => ({
+    chapterNumber: number, title: `Capítulo ${number}`, href: `chapter_00${number}.xhtml`,
+    tocAncestors: [{ id: number < 3 ? 'v1' : 'v2', label: number < 3 ? 'Volume 1' : 'Volume 2' }]
+  }));
+  const baseline = buildValidationBaseline({ root: dir,
+    chapterReport: { chapterCount: 3, chapters },
+    resplitReport: { chapterCount: 3, chapters: chapters.map((chapter) => ({ ...chapter, outputFile: chapter.href })) }
+  });
+  assert.equal(baseline.expected.tocHierarchy.length, 3);
+  const baselinePath = path.join(dir, 'baseline.json');
+  fs.writeJsonSync(baselinePath, baseline);
+  const ncx = buildNcx({ chapters }, {});
+  const tocReport = analyzeToc({ ncxItems: [{ fullPath: 'toc.ncx' }], navItems: [{}],
+    zip: { getEntry: () => ({ getData: () => Buffer.from(ncx) }) } });
+  assert.equal(tocReport.entryCount, 5);
+  assert.equal(tocReport.chapterEntryCount, 3);
+  fs.writeJsonSync(path.join(dir, 'toc_report.json'), tocReport);
+  const epub = path.join(dir, 'final.epub');
+  const entries = [
+    ...chapters.map((chapter) => ({ name: chapter.href, data: Buffer.from('<html/>') })),
+    { name: 'toc.ncx', data: Buffer.from(ncx) },
+    { name: 'nav.xhtml', data: Buffer.from(buildNavXhtml({ chapters }, 'pt-BR')) }
+  ];
+  writeZipFile(epub, entries);
+  assert.equal(runFinalRegressionValidation(dir, epub, { baselinePath }).ok, true);
+  const flatChapters = chapters.map(({ tocAncestors, ...chapter }) => chapter);
+  entries.at(-1).data = Buffer.from(buildNavXhtml({ chapters: flatChapters }, 'pt-BR'));
+  writeZipFile(epub, entries);
+  const report = runFinalRegressionValidation(dir, epub, { baselinePath });
+  assert.equal(report.ok, false);
+  assert.ok(report.errors.some((error) => error.code === 'TOC_HIERARCHY_NAV'));
+  assert.ok(report.checks.some((check) => check.code === 'TOC_HIERARCHY_NCX' && check.ok));
 });
 
 function fixtureDir() {

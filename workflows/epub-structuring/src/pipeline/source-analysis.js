@@ -8,6 +8,7 @@ import { analyzeChapterBoundaries } from '../analyzers/chapter-boundary-analyzer
 import { detectInternalChapters } from '../analyzers/internal-chapter-discovery.js';
 import { chooseChapterReport } from '../utils/chapter-source.js';
 import { applyBookStructureOverrides } from '../utils/book-structure-overrides.js';
+import { preserveTocHierarchy } from '../utils/toc-hierarchy.js';
 
 export async function analyzeAndSelectChapterReport(context, options = {}) {
   const { cliOptions, inputFile, pdfFile } = context;
@@ -51,6 +52,7 @@ export async function analyzeAndSelectChapterReport(context, options = {}) {
     pdfOptions: cliOptions
   });
   log(`Fonte escolhida: ${chapterSourceDecision.source} (${chapterSourceDecision.reason}).`);
+  chapterSourceDecision.chapterReport = preserveTocHierarchy(chapterSourceDecision.chapterReport, tocReport);
 
   return {
     epub,

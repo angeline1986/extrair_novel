@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import AdmZip from 'adm-zip';
 import { getValidationBaselinePath, readValidationBaseline } from './validation-baseline.js';
+import { analyzeToc } from '../analyzers/toc-analyzer.js';
 
 export function runFinalRegressionValidation(reportsDir, epubPath, options = {}) {
   const checks = [];
@@ -37,7 +38,7 @@ export function runFinalRegressionValidation(reportsDir, epubPath, options = {})
 
   // 3. TOC entryCount esperado pelo baseline persistente aprovado.
   if (reports.tocReport) {
-    const actual = reports.tocReport.entryCount;
+    const actual = reports.tocReport.chapterEntryCount ?? reports.tocReport.entryCount;
     const ok = expectation ? actual === expectation.chapterCount : false;
     checks.push({ code: 'TOC_ENTRY_COUNT', ok, message: ok ? `toc_report.json entryCount = ${expectation.chapterCount}.` : `toc_report.json entryCount = ${actual}, esperado ${expectation?.chapterCount ?? 'indisponível'}.` });
     if (!ok) errors.push({ code: 'TOC_ENTRY_COUNT', message: `toc_report.json entryCount = ${actual}, esperado ${expectation?.chapterCount ?? 'indisponível'}.` });
@@ -62,7 +63,7 @@ export function runFinalRegressionValidation(reportsDir, epubPath, options = {})
   const counts = [];
   if (reports.chapterReport) counts.push({ name: 'chapterReport', count: reports.chapterReport.chapterCount });
   if (reports.structureReport) counts.push({ name: 'structureReport', count: reports.structureReport.summary.chapterCount });
-  if (reports.tocReport) counts.push({ name: 'tocReport', count: reports.tocReport.entryCount });
+  if (reports.tocReport) counts.push({ name: 'tocReport', count: reports.tocReport.chapterEntryCount ?? reports.tocReport.entryCount });
   if (reports.resplitReport) counts.push({ name: 'resplitReport', count: reports.resplitReport.chapterCount });
   
   if (counts.length > 0) {
@@ -118,6 +119,7 @@ export function runFinalRegressionValidation(reportsDir, epubPath, options = {})
         const ok = missing.length === 0;
         checks.push({ code: 'EPUB_CHAPTER_HREFS', ok, message: ok ? 'EPUB contém todos os XHTMLs aprovados no baseline.' : `EPUB não contém XHTMLs esperados: ${missing.join(', ')}.` });
         if (!ok) errors.push({ code: 'EPUB_CHAPTER_HREFS', message: `EPUB não contém XHTMLs esperados: ${missing.join(', ')}.` });
+        if (expectation.tocHierarchy) validateTocHierarchy(zip, expectation.tocHierarchy, checks, errors);
       }
     } catch (e) {
       checks.push({ code: 'EPUB_PACKAGE', ok: false, message: `Erro ao verificar pacote EPUB: ${e.message}.` });
@@ -169,11 +171,30 @@ function loadApprovedExpectation(baselinePath, checks, errors) {
       return null;
     }
 
-    return { chapterCount, hrefs };
+    return { chapterCount, hrefs, tocHierarchy: expected.tocHierarchy };
   } catch (e) {
     checks.push({ code: 'VALIDATION_BASELINE', ok: false, message: `Erro ao ler baseline de validação: ${e.message}.` });
     errors.push({ code: 'VALIDATION_BASELINE', message: `Erro ao ler baseline de validação: ${e.message}.` });
     return null;
+  }
+}
+
+function validateTocHierarchy(zip, expected, checks, errors) {
+  const ncx = zip.getEntries().find((entry) => entry.entryName.endsWith('toc.ncx'));
+  const nav = zip.getEntries().find((entry) => entry.entryName.endsWith('nav.xhtml'));
+  for (const [type, item] of [['NCX', ncx], ['NAV', nav]]) {
+    const report = analyzeToc({ zip,
+      ncxItems: type === 'NCX' && item ? [{ fullPath: item.entryName }] : [],
+      navItems: type === 'NAV' && item ? [{ fullPath: item.entryName }] : [] });
+    const actual = report.entries.filter((entry) => !entry.isGroup).map((entry) => ({
+      href: path.basename(entry.src.split('#')[0]),
+      ancestors: (entry.ancestors || []).map((ancestor) => ancestor.label)
+    }));
+    const ok = JSON.stringify(actual) === JSON.stringify(expected);
+    const check = { code: `TOC_HIERARCHY_${type}`, ok,
+      message: ok ? `${type} preserva os grupos e a ordem dos capítulos.` : `${type} perdeu ou alterou os grupos ou a ordem dos capítulos.` };
+    checks.push(check);
+    if (!ok) errors.push(check);
   }
 }
 

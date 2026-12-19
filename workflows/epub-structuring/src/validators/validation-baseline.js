@@ -58,6 +58,12 @@ export function buildExpectedStructure(chapterReport, resplitReport) {
   return {
     chapterCount,
     chapterHrefs: hrefs,
+    ...(selectedChapters.some((chapter) => chapter.tocAncestors?.length) ? {
+      tocHierarchy: selectedChapters.map((chapter) => ({
+        href: resplitChapters.find((item) => item.chapterNumber === chapter.chapterNumber)?.outputFile,
+        ancestors: (chapter.tocAncestors || []).map((ancestor) => ancestor.label)
+      }))
+    } : {}),
     firstChapterNumber: chapterNumbers[0] || null,
     lastChapterNumber: chapterNumbers.at(-1) || null,
     approvedBy: 'chapter_report+chapter_resplit_report',
