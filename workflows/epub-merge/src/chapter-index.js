@@ -157,5 +157,5 @@ export function buildChapterIndex(epub, prefix) {
   for (const [fullPath, doc] of documents) {
     if (modifiedPaths.has(fullPath)) xhtmlByPath.set(fullPath, Buffer.from(doc.$.xml()));
   }
-  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
+  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, incomingPaths: incoming, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
 }

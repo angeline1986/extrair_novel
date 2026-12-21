@@ -150,11 +150,14 @@ export function mergeVolumes(precheck, { outputFile, reportFile, title = 'Diári
     const prefix = `volumes/volume-${String(source.volume).padStart(2, '0')}`;
     const chapterIndex = buildChapterIndex(source.epub, prefix);
     chapterIndexReport.push({ volume: source.volume, chapters: chapterIndex.detected, skippedSpinePaths: [...chapterIndex.skippedSpinePaths], removedSpinePaths: [...chapterIndex.removedSpinePaths] });
+    const sourceNavPaths = new Set(source.epub.navItems.map((item) => item.fullPath));
+    const sourceSpinePaths = new Set(source.epub.spineItems.map((item) => item.fullPath));
     const ids = new Map();
     const copied = new Set();
     for (const item of source.epub.manifestItems) {
       if (item.mediaType === 'application/x-dtbncx+xml') continue;
       if (chapterIndex.removedSpinePaths.has(item.fullPath)) continue;
+      if (sourceNavPaths.has(item.fullPath) && !sourceSpinePaths.has(item.fullPath) && !chapterIndex.incomingPaths.has(item.fullPath)) continue;
       const outputPath = `OEBPS/${prefix}/${item.fullPath}`;
       if (copied.has(outputPath)) continue;
       copied.add(outputPath);
@@ -273,9 +276,12 @@ export function runEpubcheck(epubPath) {
   const errors = lines.filter((line) => /^(?:ERROR|FATAL)\(/.test(line));
   const warnings = lines.filter((line) => /^WARNING\(/.test(line));
   const codeCounts = {};
+  const examplesByCode = {};
   for (const line of [...errors, ...warnings]) {
     const code = /^(?:ERROR|FATAL|WARNING)\(([^)]+)\)/.exec(line)?.[1] || 'UNKNOWN';
     codeCounts[code] = (codeCounts[code] || 0) + 1;
+    if (!examplesByCode[code]) examplesByCode[code] = [];
+    if (examplesByCode[code].length < 3) examplesByCode[code].push(line.slice(0, 400));
   }
   const unavailable = Boolean(result.error) || result.status === null;
   return {
@@ -284,6 +290,7 @@ export function runEpubcheck(epubPath) {
     errorCount: errors.length,
     warningCount: warnings.length,
     codeCounts,
+    examplesByCode,
     examples: [...errors, ...warnings].slice(0, 20).map((line) => line.slice(0, 400)),
     error: result.error?.message || (result.status === null ? `EPUBCheck encerrado por sinal: ${result.signal || 'desconhecido'}` : null)
   };
@@ -296,6 +303,15 @@ function writeReport(reportFile, report) {
 
 function countTocEntries(epub) {
   return readTocEntries(epub, '').reduce(function count(total, item) { return total + 1 + item.children.reduce(count, 0); }, 0);
+}
+
+function headingIdentity(value) {
+  const text = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const chapter = /^capitulo\s*(\d+)\b/.exec(text);
+  if (chapter) return `chapter-${Number(chapter[1])}`;
+  if (/^prologo\b/.test(text)) return 'prologue';
+  if (/^epilogo\b/.test(text)) return 'epilogue';
+  return null;
 }
 
 function validateChapterTargets(epub, volumes) {
@@ -311,8 +327,8 @@ function validateChapterTargets(epub, volumes) {
       const $ = cheerio.load(entry.getData().toString('utf8'), { xmlMode: true });
       const target = $('[id]').filter((_, element) => $(element).attr('id') === decodeURIComponent(fragment));
       if (target.length !== 1) throw new Error(`Sumário aponta para âncora inválida: ${chapter.href}`);
-      const expected = /^(Capítulo\s*\d+|Prólogo|Epílogo)/i.exec(chapter.label)?.[0];
-      if (expected && !target.text().replace(/\s+/g, ' ').trim().toLowerCase().startsWith(expected.toLowerCase())) {
+      const expected = headingIdentity(chapter.label);
+      if (expected && headingIdentity(target.text()) !== expected) {
         throw new Error(`Sumário não corresponde ao capítulo em ${chapter.href}`);
       }
     }
