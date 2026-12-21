@@ -32,6 +32,7 @@ PDF_WORKFLOW = ROOT / "workflows" / "pdf-to-epub"
 EPUB_WORKFLOW = ROOT / "workflows" / "epub-structuring"
 MARKDOWN_WORKFLOW = ROOT / "workflows" / "markdown-to-epub"
 MARKDOWN_STATE = MARKDOWN_WORKFLOW / "state" / "last-used.json"
+EPUB_MERGE_WORKFLOW = ROOT / "workflows" / "epub-merge"
 
 
 def supports_color() -> bool:
@@ -104,6 +105,7 @@ def print_quick_guide() -> None:
     print(color("muted", "PDF: coloque o arquivo em workflows/pdf-to-epub/input/ e escolha 1."))
     print(color("muted", "EPUB: coloque o arquivo em workflows/epub-structuring/input/books/ e escolha 2."))
     print(color("muted", "Markdown: escolha 5 para selecionar uma pasta de capítulos."))
+    print(color("muted", "Volumes EPUB: coloque os arquivos em workflows/epub-merge/input/ e escolha 6."))
     print(color("muted", "O menu lembra os dados do último livro convertido."))
     print(color("muted", "Escolha 4 para ver os EPUBs gerados."))
     print()
@@ -327,6 +329,30 @@ def action_structure_epub() -> None:
     show_success(f"Saída gerada em: {output_dir}")
 
 
+def action_merge_epub_volumes() -> None:
+    input_dir = EPUB_MERGE_WORKFLOW / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    epub_files = [item for item in input_dir.iterdir() if item.is_file() and item.suffix.lower() == ".epub"]
+    if len(epub_files) < 2:
+        show_error(f"Coloque pelo menos dois volumes .epub em: {input_dir}")
+        return
+
+    workflow_dir = EPUB_WORKFLOW
+    if not (workflow_dir / "node_modules").exists():
+        if not run_command(["npm", "install"], workflow_dir, "Instalando dependências do workflow EPUB"):
+            return
+
+    print()
+    print(color("muted", "Selecionando e unindo volumes EPUB...", bold=True))
+    try:
+        result = subprocess.run(["node", "src/cli.js"], cwd=str(EPUB_MERGE_WORKFLOW))
+    except FileNotFoundError:
+        show_error("Comando não encontrado: node")
+        return
+    if result.returncode != 0:
+        show_error("Não foi possível unir os volumes. Consulte o relatório de verificação exibido acima.")
+
+
 def action_convert_markdown_to_epub() -> None:
     saved = load_markdown_settings()
     source = select_markdown_directory(saved.get("source", ""))
@@ -492,6 +518,7 @@ def action_list_outputs() -> None:
     sections = [
         ("PDF -> EPUB", PDF_WORKFLOW / "output"),
         ("EPUB estruturado", EPUB_WORKFLOW / "output"),
+        ("Volumes unidos", EPUB_MERGE_WORKFLOW / "output"),
         ("Markdown -> EPUB", MARKDOWN_WORKFLOW / "output"),
     ]
 
@@ -533,6 +560,13 @@ def build_menu() -> tuple[MenuSection, ...]:
                     "Markdown para EPUB",
                     "Converte capítulos Markdown e valida o EPUB",
                     action_convert_markdown_to_epub,
+                    "item_main",
+                ),
+                MenuItem(
+                    6,
+                    "Unir volumes EPUB",
+                    "Junta vários volumes em um único EPUB",
+                    action_merge_epub_volumes,
                     "item_main",
                 ),
             ),
