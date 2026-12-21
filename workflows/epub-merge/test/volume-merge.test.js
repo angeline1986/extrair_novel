@@ -98,6 +98,27 @@ test('final validation blocks publication when inherited XHTML is invalid', () =
   }
 });
 
+test('repairs extension CSS and block content inside paragraphs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epub-volume-repair-'));
+  try {
+    const inputDir = path.join(dir, 'input');
+    fs.mkdirSync(inputDir);
+    makeFixture(path.join(inputDir, 'Livro - Volume 1.epub'), 1, { repairableMarkup: true });
+    makeFixture(path.join(inputDir, 'Livro - Volume 2.epub'), 2);
+    const precheck = validateSourceVolumes(analyzeVolumes(listVolumes(inputDir)));
+    assert.equal(precheck.sourceValidation[0].epubcheck.status, 'failed');
+    const outputFile = path.join(dir, 'output', 'livro.epub');
+    const result = mergeVolumes(precheck, { outputFile, title: 'Livro unido' });
+    assert.equal(result.validation.after.epubcheck.ok, true);
+    const epub = readEpub(outputFile);
+    const html = epub.zip.getEntry('OEBPS/volumes/volume-01/chapter.xhtml').getData().toString('utf8');
+    assert.doesNotMatch(html, /immersive-translate/);
+    assert.match(html, /<div><h2>Seção preservada<\/h2><ul>/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('rebuilds chapter links from body headings when the source TOC is truncated', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epub-volume-chapters-'));
   try {
@@ -125,16 +146,17 @@ test('rebuilds chapter links from body headings when the source TOC is truncated
 function makeFixture(file, volume, options = {}) {
   const container = '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
   const opf = `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">volume-${volume}</dc:identifier><dc:title>Livro ${volume}</dc:title><dc:language>pt-BR</dc:language></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="image" href="image.svg" media-type="image/svg+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>`;
+  const extraStyle = options.repairableMarkup ? '<style type="text/css">:root { .immersive-translate-target-inner { font-family: inherit; } }</style>' : '';
   const chapter = options.badSourceToc
     ? `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><p>Table of Contents</p><p>Capítulo 1: O início</p><p>Capítulo 2: A continuação</p><h1>Capítulo 1: O início</h1><p>${'Texto do primeiro capítulo. '.repeat(20)}</p><h1>Capítulo 2: A continuação</h1><p>${'Texto do segundo capítulo. '.repeat(20)}</p><img src="image.svg" alt="Imagem"/></body></html>`
-    : `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Capítulo 1</title></head><body><h1 id="chapter-1">Capítulo 1</h1>${options.invalidMarkup ? '<p><h1>Inválido</h1></p>' : `<p>Texto do volume ${volume}</p>`}<img src="image.svg" alt="Imagem"/></body></html>`;
+    : `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Capítulo 1</title>${extraStyle}</head><body><h1 id="chapter-1">Capítulo 1</h1>${options.repairableMarkup ? '<p><h2>Seção preservada</h2><ul><li>Item</li></ul></p>' : `<p>Texto do volume ${volume}</p>`}<img src="image.svg" alt="Imagem"/></body></html>`;
   const ncx = `<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="chapter-1" playOrder="1"><navLabel><text>${options.badSourceToc ? 'Cover' : 'Capítulo 1'}</text></navLabel><content src="${options.tocUsesFile ? 'chapter.xhtml' : 'chapter.xhtml#chapter-1'}"/></navPoint></navMap></ncx>`;
   writeZipFile(file, [
     { name: 'mimetype', data: 'application/epub+zip', store: true },
     { name: 'META-INF/container.xml', data: container },
     { name: 'content.opf', data: opf },
     { name: 'chapter.xhtml', data: chapter },
-    { name: 'image.svg', data: `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><title>imagem-${volume}</title><rect width="1" height="1"/></svg>` },
+    { name: 'image.svg', data: options.invalidMarkup ? '<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>' : `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><title>imagem-${volume}</title><rect width="1" height="1"/></svg>` },
     { name: 'toc.ncx', data: ncx }
   ]);
 }

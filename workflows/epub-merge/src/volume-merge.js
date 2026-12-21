@@ -239,6 +239,21 @@ export function mergeVolumes(precheck, { outputFile, reportFile, title = 'Diári
 
 function normalizeXhtmlForFinal(buffer) {
   let text = buffer.toString('utf8');
+  if (/<style\b|<p\b/i.test(text)) {
+    const $ = cheerio.load(text, { xmlMode: true, decodeEntities: false });
+    let changed = false;
+    $('style').each((_, element) => {
+      if (!/(?:immersive-translate|\bimt-)/i.test($(element).text())) return;
+      $(element).remove();
+      changed = true;
+    });
+    $('p').each((_, element) => {
+      if (!$(element).find('h1,h2,h3,h4,h5,h6,ul,ol,div,section,table,blockquote').length) return;
+      element.name = 'div';
+      changed = true;
+    });
+    if (changed) text = $.xml();
+  }
   text = text.replace(/<html\b([^>]*)>/i, (_, attributes) => {
     const cleaned = attributes.replace(/\s(?:xml:)?lang\s*=\s*(["']).*?\1/gi, '');
     return `<html${cleaned} lang="pt-BR" xml:lang="pt-BR">`;
@@ -257,13 +272,19 @@ export function runEpubcheck(epubPath) {
   const lines = `${result.stdout || ''}\n${result.stderr || ''}`.split(/\r?\n/);
   const errors = lines.filter((line) => /^(?:ERROR|FATAL)\(/.test(line));
   const warnings = lines.filter((line) => /^WARNING\(/.test(line));
+  const codeCounts = {};
+  for (const line of [...errors, ...warnings]) {
+    const code = /^(?:ERROR|FATAL|WARNING)\(([^)]+)\)/.exec(line)?.[1] || 'UNKNOWN';
+    codeCounts[code] = (codeCounts[code] || 0) + 1;
+  }
   const unavailable = Boolean(result.error) || result.status === null;
   return {
     status: unavailable ? 'unavailable' : result.status === 0 ? 'passed' : 'failed',
     ok: result.status === 0 && !unavailable,
     errorCount: errors.length,
     warningCount: warnings.length,
-    examples: [...errors, ...warnings].slice(0, 10).map((line) => line.slice(0, 400)),
+    codeCounts,
+    examples: [...errors, ...warnings].slice(0, 20).map((line) => line.slice(0, 400)),
     error: result.error?.message || (result.status === null ? `EPUBCheck encerrado por sinal: ${result.signal || 'desconhecido'}` : null)
   };
 }

@@ -350,7 +350,7 @@ def action_merge_epub_volumes() -> None:
         show_error("Comando não encontrado: node")
         return
     if result.returncode != 0:
-        show_error("Não foi possível unir os volumes. Consulte o relatório de verificação exibido acima.")
+        show_error("Não foi possível unir os volumes. Veja a mensagem acima para o motivo.")
 
 
 def action_convert_markdown_to_epub() -> None:

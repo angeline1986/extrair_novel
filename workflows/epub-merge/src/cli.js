@@ -49,7 +49,7 @@ async function main() {
     precheck.warnings.forEach((warning) => console.log(`Aviso: ${warning}`));
     const invalidSources = (precheck.sourceValidation || []).filter((item) => item.epubcheck.status === 'failed');
     if (invalidSources.length) {
-      console.log(`Aviso: ${invalidSources.length} volume(s) têm erros de origem. A estruturação pode corrigir alguns; o EPUB final precisa passar na validação.`);
+      console.log(`Aviso: ${invalidSources.length} volume(s) têm erros de origem. Alguns podem ser corrigidos durante a união; o EPUB final precisa passar na validação.`);
     }
     precheck.errors.forEach((error) => console.error(`Erro: ${error}`));
     console.log(`Relatório de verificação: ${precheckFile}`);
