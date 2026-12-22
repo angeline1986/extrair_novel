@@ -10,6 +10,8 @@ Após a junção, apenas o livro final recebe o pacote EPUB 3 com OPF, NAV e NCX
 
 Para analisar todos os arquivos de entrada sem gerar EPUB, execute `npm run analyze` nesta pasta. O resultado fica em `reports/input-analysis.json`, com estrutura de cada volume e resultados do EPUBCheck quando o JAR e o Java estiverem disponíveis. Arquivos PDF na mesma pasta são ignorados.
 
+Para o EPUB atual do volume 12, `config/title-overrides.json` guarda os 30 títulos completos conferidos no sumário do PDF original. A correção só é aplicada quando o SHA-256 do EPUB de entrada coincide com o registrado nessa configuração. Se o arquivo de origem for substituído, o menu avisa que a referência não se aplica.
+
 Erros de conteúdo que persistirem após os ajustes impedem a publicação do EPUB final.
 
 Também é possível executar `npm start` dentro desta pasta. O módulo usa o mecanismo e as dependências de `workflows/epub-structuring/`; instale as dependências desse workflow com `npm install` dentro dele se ainda não estiverem disponíveis.

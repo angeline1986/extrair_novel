@@ -11,6 +11,14 @@ import { auditFinalEpub } from '../../epub-structuring/src/validators/final-epub
 import { buildChapterIndex } from './chapter-index.js';
 
 const EPUBCHECK_JAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../markdown-to-epub/tools/epubcheck-5.4.0/epubcheck.jar');
+const TITLE_OVERRIDES = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../config/title-overrides.json'), 'utf8'));
+
+function titleOverrideFor(source) {
+  const candidates = TITLE_OVERRIDES.sources.filter((item) => item.volume === source.volume);
+  if (!candidates.length) return null;
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(source.path)).digest('hex');
+  return candidates.find((item) => item.sha256 === sha256) || null;
+}
 
 export function volumeNumber(filename) {
   const match = String(filename).match(/(?:^|[\s_-])volume[\s_-]*(\d+)(?=[\s_.-]|$)/i);
@@ -70,6 +78,9 @@ export function analyzeVolumes(selected) {
       if (invalidSpine.length || !epub.spineItems.length) errors.push(`Volume ${number}: sequência de leitura inválida ou vazia.`);
       if (epub.opf.metadata.language && !/^pt(?:-|$)/i.test(epub.opf.metadata.language)) {
         warnings.push(`Volume ${number}: metadado de idioma ${epub.opf.metadata.language}; confira se o texto é português.`);
+      }
+      if (TITLE_OVERRIDES.sources.some((item) => item.volume === number) && !titleOverrideFor({ volume: number, path: selectedFile.path })) {
+        warnings.push(`Volume ${number}: este arquivo não corresponde à referência de títulos cadastrada; os títulos serão extraídos do próprio EPUB.`);
       }
       sources.push({
         volume: number,
@@ -148,8 +159,9 @@ export function mergeVolumes(precheck, { outputFile, reportFile, title = 'Diári
 
   for (const source of sourceEpubs) {
     const prefix = `volumes/volume-${String(source.volume).padStart(2, '0')}`;
-    const chapterIndex = buildChapterIndex(source.epub, prefix);
-    chapterIndexReport.push({ volume: source.volume, chapters: chapterIndex.detected, splitHeadings: chapterIndex.splitHeadings, skippedSpinePaths: [...chapterIndex.skippedSpinePaths], removedSpinePaths: [...chapterIndex.removedSpinePaths] });
+    const titleOverride = titleOverrideFor(source);
+    const chapterIndex = buildChapterIndex(source.epub, prefix, { titleOverrides: titleOverride?.titles || {} });
+    chapterIndexReport.push({ volume: source.volume, chapters: chapterIndex.detected, splitHeadings: chapterIndex.splitHeadings, correctedHeadings: chapterIndex.correctedHeadings, titleReference: titleOverride?.reference || null, skippedSpinePaths: [...chapterIndex.skippedSpinePaths], removedSpinePaths: [...chapterIndex.removedSpinePaths] });
     const sourceNavPaths = new Set(source.epub.navItems.map((item) => item.fullPath));
     const sourceSpinePaths = new Set(source.epub.spineItems.map((item) => item.fullPath));
     const ids = new Map();

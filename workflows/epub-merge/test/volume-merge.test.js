@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { parseEpubSelection } from '../../epub-structuring/src/cli/input-selector.js';
 import { readEpub } from '../../epub-structuring/src/parsers/epub-reader.js';
 import { writeZipFile } from '../../epub-structuring/src/utils/zip-writer.js';
+import { buildChapterIndex } from '../src/chapter-index.js';
 import { analyzeVolumes, listVolumes, mergeVolumes, outputBaseName, suggestVolumeTitle, validateSourceVolumes } from '../src/volume-merge.js';
 
 test('default title and filename follow the Vol.1-4 pattern', () => {
@@ -170,12 +171,33 @@ test('uses printed chapter list when PDF conversion joins titles and prose', () 
   }
 });
 
+test('restores split titles from a verified reference and keeps existing anchors', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epub-volume-title-reference-'));
+  try {
+    const file = path.join(dir, 'Livro - Volume 12.epub');
+    makeFixture(file, 12, { titleOverrideExample: true });
+    const index = buildChapterIndex(readEpub(file), 'volume-12', {
+      titleOverrides: { 1: 'A Casa da Montanha', 2: 'O Mentiroso' }
+    });
+    assert.deepEqual(index.children.map((item) => item.label), ['Capítulo 1: A Casa da Montanha', 'Capítulo 2: O Mentiroso']);
+    assert.equal(index.correctedHeadings, 2);
+    const html = index.xhtmlByPath.get('chapter.xhtml').toString('utf8');
+    assert.match(html, /<h1 id="merge-chapter-1"><a id="chapter-1"\/><span>Capítulo 1: A Casa da Montanha<\/span><\/h1>/);
+    assert.match(html, /<p>Maomao chegou à montanha/);
+    assert.doesNotMatch(html, /<p>Montanha Maomao/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function makeFixture(file, volume, options = {}) {
   const container = '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
   const opf = `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">volume-${volume}</dc:identifier><dc:title>Livro ${volume}</dc:title><dc:language>pt-BR</dc:language></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="image" href="image.svg" media-type="image/svg+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>${options.sourceNavBroken ? '<item id="source-nav" href="source-nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' : ''}</manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>`;
   const extraStyle = options.repairableMarkup ? '<style type="text/css">:root { .immersive-translate-target-inner { font-family: inherit; } }</style>' : '';
   const printedTitles = ['Pedido de Yao', 'A Vila', 'Livro de Kada (Parte 1)', 'Lições Secretas', 'Preparativos'];
-  const chapter = options.printedTocFused
+  const chapter = options.titleOverrideExample
+    ? '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><h1 id="chapter-1">Capítulo 1: A Casa da</h1><p>Montanha Maomao chegou à montanha.</p><h1>Capítulo 2: O Mentir oso</h1><p>Texto do segundo capítulo.</p><img src="image.svg" alt="Imagem"/></body></html>'
+    : options.printedTocFused
     ? `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><p>1. Índice</p><p>${printedTitles.map((title, index) => `${index + 7}. Capítulo ${index + 1}: ${title}`).join(' ')}</p><h1>Prólogo</h1><p>Introdução ao livro.</p>${printedTitles.map((title, index) => `<p id="chapter-${index + 1}">Capítulo ${index + 1}: ${title} ${index === 1 ? 'Maomao chegou à vila. '.repeat(20) : 'Texto do capítulo. '.repeat(20)}</p>`).join('')}<img src="image.svg" alt="Imagem"/></body></html>`
     : options.badSourceToc
     ? `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><p>Table of Contents</p><p>Capítulo 1: O início</p><p>Capítulo 2: A continuação</p><h1>Capítulo 1: O início</h1><p>${'Texto do primeiro capítulo. '.repeat(20)}</p><h1>Capítulo 2: A continuação</h1><p>${'Texto do segundo capítulo. '.repeat(20)}</p><img src="image.svg" alt="Imagem"/></body></html>`

@@ -45,7 +45,7 @@ function expandHeading(text, elements, index, $) {
   return chapterParts(`${current} ${next}`) || title;
 }
 
-export function buildChapterIndex(epub, prefix) {
+export function buildChapterIndex(epub, prefix, { titleOverrides = {} } = {}) {
   const documents = new Map();
   const candidates = [];
   const printedTocTitles = new Map();
@@ -81,8 +81,15 @@ export function buildChapterIndex(epub, prefix) {
     }
   }
   const chosen = [...best.values()].sort((a, b) => a.spineIndex - b.spineIndex || a.elementIndex - b.elementIndex);
+  const missingOverrides = Object.keys(titleOverrides).filter((number) => !best.has(`chapter-${Number(number)}`));
+  if (missingOverrides.length) throw new Error(`Capítulos com título de referência não encontrados: ${missingOverrides.join(', ')}.`);
   const usePrintedToc = printedTocTitles.size >= 5;
   for (const candidate of chosen) {
+    const number = /^chapter-(\d+)$/.exec(candidate.key)?.[1];
+    if (number && titleOverrides[number]) {
+      candidate.label = `Capítulo ${Number(number)}: ${titleOverrides[number]}`;
+      continue;
+    }
     if (usePrintedToc && printedTocTitles.has(candidate.key)) {
       candidate.label = printedTocTitles.get(candidate.key);
       continue;
@@ -173,6 +180,35 @@ export function buildChapterIndex(epub, prefix) {
       splitHeadings++;
     }
   }
+  let correctedHeadings = 0;
+  const fold = (value) => clean(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const candidate of chosen) {
+    const number = /^chapter-(\d+)$/.exec(candidate.key)?.[1];
+    if (!number || !titleOverrides[number]) continue;
+    const doc = documents.get(candidate.fullPath);
+    const $heading = doc.$(candidate.element);
+    const originalTitle = clean($heading.text());
+    if (fold(originalTitle) === fold(candidate.label)) continue;
+    if ($heading.children().toArray().some((element) => element.name !== 'a' || clean(doc.$(element).text()))) {
+      throw new Error(`Não foi possível corrigir o cabeçalho do capítulo ${number}: marcação interna inesperada.`);
+    }
+    const continuation = fold(candidate.label).startsWith(fold(originalTitle))
+      ? candidate.label.slice(originalTitle.length).trim()
+      : '';
+    if (continuation) {
+      const $paragraph = $heading.next();
+      const node = $paragraph.is('p') ? $paragraph.contents().filter((_, item) => item.type === 'text').first().get(0) : null;
+      const leading = node ? /^\s*/.exec(node.data)[0].length : 0;
+      if (!node || fold(node.data.slice(leading, leading + continuation.length)) !== fold(continuation)) {
+        throw new Error(`Não foi possível localizar a continuação do título do capítulo ${number}.`);
+      }
+      node.data = node.data.slice(leading + continuation.length).replace(/^\s+/, '');
+    }
+    $heading.contents().filter((_, node) => node.type === 'text').each((_, node) => { node.data = ''; });
+    $heading.append(doc.$('<span></span>').text(candidate.label));
+    modifiedPaths.add(candidate.fullPath);
+    correctedHeadings++;
+  }
   for (const [fullPath, doc] of documents) {
     doc.$('body, body *').contents().filter((_, node) => node.type === 'text').each((_, node) => {
       const cleaned = node.data.replace(/\b\d{1,3}\s+(?=https?:\/\/kusuriyalmoficial\.blogspot\.com\/?)/gi, '')
@@ -211,5 +247,5 @@ export function buildChapterIndex(epub, prefix) {
   for (const [fullPath, doc] of documents) {
     if (modifiedPaths.has(fullPath)) xhtmlByPath.set(fullPath, Buffer.from(doc.$.xml()));
   }
-  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, incomingPaths: incoming, splitHeadings, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
+  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, incomingPaths: incoming, splitHeadings, correctedHeadings, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
 }
