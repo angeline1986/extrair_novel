@@ -22,6 +22,7 @@ workflows/markdown-to-epub/tools/
 workflows/*/assets/*
 !workflows/*/assets/.gitkeep
 !workflows/docx-to-epub/assets/book.json
+!workflows/docx-to-epub/assets/cover2.jpg
 workflows/audit-translation-docx/input-fixed/*
 !workflows/audit-translation-docx/input-fixed/.gitkeep
 workflows/audit-translation-epub/input-fixed/*
