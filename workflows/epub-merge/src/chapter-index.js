@@ -48,6 +48,7 @@ function expandHeading(text, elements, index, $) {
 export function buildChapterIndex(epub, prefix) {
   const documents = new Map();
   const candidates = [];
+  const printedTocTitles = new Map();
   for (const [spineIndex, item] of epub.spineItems.entries()) {
     if (!/^(?:application\/xhtml\+xml|text\/html)$/.test(item.mediaType)) continue;
     const original = epub.zip.getEntry(item.fullPath)?.getData().toString('utf8');
@@ -57,7 +58,15 @@ export function buildChapterIndex(epub, prefix) {
     documents.set(item.fullPath, { $, original });
     for (const [elementIndex, element] of elements.entries()) {
       const value = clean($(element).text());
-      if (value.length > 240) continue;
+      if (/^\d+\.\s*(?:cap[ií]tulo\s*\d+|pr[oó]logo|ep[ií]logo)/i.test(value)) {
+        const entries = [...value.matchAll(/(?:^|\s)\d+\.\s*(?:cap[ií]tulo\s*(\d+)\s*:|pr[oó]logo\b|ep[ií]logo\b)/gi)];
+        entries.forEach((match, index) => {
+          if (!match[1]) return;
+          const title = value.slice(match.index + match[0].length, entries[index + 1]?.index ?? value.length).trim();
+          if (title) printedTocTitles.set(`chapter-${Number(match[1])}`, `Capítulo ${Number(match[1])}: ${title}`);
+        });
+      }
+      if (value.length > 1200) continue;
       const heading = expandHeading(value, elements, elementIndex, $);
       if (!heading) continue;
       candidates.push({ ...heading, fullPath: item.fullPath, spineIndex, elementIndex, element, score: scoreCandidate(elements, elementIndex, $) });
@@ -72,7 +81,12 @@ export function buildChapterIndex(epub, prefix) {
     }
   }
   const chosen = [...best.values()].sort((a, b) => a.spineIndex - b.spineIndex || a.elementIndex - b.elementIndex);
+  const usePrintedToc = printedTocTitles.size >= 5;
   for (const candidate of chosen) {
+    if (usePrintedToc && printedTocTitles.has(candidate.key)) {
+      candidate.label = printedTocTitles.get(candidate.key);
+      continue;
+    }
     const fuller = candidates
       .filter((item) => item.key === candidate.key && item.label.length > candidate.label.length + 3 && item.label.length < 120)
       .sort((a, b) => b.label.length - a.label.length)[0];
@@ -87,12 +101,26 @@ export function buildChapterIndex(epub, prefix) {
     let id = base;
     for (let suffix = 2; ids.has(id); suffix++) id = `${base}-${suffix}`;
     ids.add(id);
+    const previousId = doc.$(candidate.element).attr('id');
+    if (previousId) doc.$(candidate.element).prepend(doc.$('<a></a>').attr('id', previousId));
     doc.$(candidate.element).attr('id', id);
     return { label: candidate.label, href: `${prefix}/${candidate.fullPath}#${id}`, children: [] };
   });
   const chosenElements = new Set(chosen.map((candidate) => candidate.element));
   const skippedSpinePaths = new Set();
   const modifiedPaths = new Set(chosen.map((candidate) => candidate.fullPath));
+  if (usePrintedToc && chosen.length) {
+    const firstChapter = chosen[0];
+    const doc = documents.get(firstChapter.fullPath);
+    if (doc) {
+      const elements = doc.$('body p, body h1, body h2, body h3, body h4, body h5, body h6').toArray();
+      for (const element of elements.slice(0, firstChapter.elementIndex)) {
+        if (!/^\d+\.\s+\S/.test(clean(doc.$(element).text()))) continue;
+        removePreservingIds(doc.$, element);
+        modifiedPaths.add(firstChapter.fullPath);
+      }
+    }
+  }
   for (const [fullPath, doc] of documents) {
     const duplicates = candidates.filter((candidate) => candidate.fullPath === fullPath && !chosenElements.has(candidate.element));
     if (!duplicates.length) continue;
@@ -117,6 +145,32 @@ export function buildChapterIndex(epub, prefix) {
         removePreservingIds(doc.$, element);
       }
       modifiedPaths.add(firstChapter.fullPath);
+    }
+  }
+  let splitHeadings = 0;
+  if (usePrintedToc) {
+    const fold = (value) => clean(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (const candidate of chosen) {
+      if (!printedTocTitles.has(candidate.key) || candidate.element.name !== 'p') continue;
+      const doc = documents.get(candidate.fullPath);
+      const $heading = doc.$(candidate.element);
+      if ($heading.children().toArray().some((element) => element.name !== 'a' || clean(doc.$(element).text()))) continue;
+      const fullText = clean($heading.text());
+      const title = candidate.label;
+      if (fold(fullText.slice(0, title.length)) !== fold(title)) continue;
+      const prose = fullText.slice(title.length).trim();
+      const paragraphClass = $heading.attr('class');
+      $heading.contents().filter((_, node) => node.type === 'text').each((_, node) => { node.data = ''; });
+      candidate.element.name = 'h1';
+      $heading.removeAttr('class');
+      $heading.append(doc.$('<span></span>').text(title));
+      if (prose) {
+        const $paragraph = doc.$('<p></p>').text(prose);
+        if (paragraphClass) $paragraph.attr('class', paragraphClass);
+        $heading.after($paragraph);
+      }
+      modifiedPaths.add(candidate.fullPath);
+      splitHeadings++;
     }
   }
   for (const [fullPath, doc] of documents) {
@@ -157,5 +211,5 @@ export function buildChapterIndex(epub, prefix) {
   for (const [fullPath, doc] of documents) {
     if (modifiedPaths.has(fullPath)) xhtmlByPath.set(fullPath, Buffer.from(doc.$.xml()));
   }
-  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, incomingPaths: incoming, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
+  return { children, xhtmlByPath, skippedSpinePaths, removedSpinePaths, incomingPaths: incoming, splitHeadings, detected: chosen.map(({ key, label, fullPath, score }) => ({ key, label, fullPath, score })) };
 }

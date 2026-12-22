@@ -144,11 +144,40 @@ test('rebuilds chapter links from body headings when the source TOC is truncated
   }
 });
 
+test('uses printed chapter list when PDF conversion joins titles and prose', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epub-volume-printed-toc-'));
+  try {
+    const inputDir = path.join(dir, 'input');
+    fs.mkdirSync(inputDir);
+    makeFixture(path.join(inputDir, 'Livro - Volume 9.epub'), 9, { printedTocFused: true });
+    makeFixture(path.join(inputDir, 'Livro - Volume 10.epub'), 10);
+    const precheck = validateSourceVolumes(analyzeVolumes(listVolumes(inputDir)));
+    const outputFile = path.join(dir, 'output', 'livro.epub');
+    const result = mergeVolumes(precheck, { outputFile, title: 'Livro unido' });
+    assert.equal(result.validation.after.epubcheck.ok, true);
+    assert.equal(result.chapterIndex[0].splitHeadings, 5);
+    const epub = readEpub(outputFile);
+    const nav = epub.zip.getEntry('OEBPS/nav.xhtml').getData().toString('utf8');
+    assert.match(nav, /Capítulo 2: A Vila</);
+    assert.match(nav, /Capítulo 5: Preparativos</);
+    assert.doesNotMatch(nav, /A Vila Maomao chegou/);
+    const html = epub.zip.getEntry('OEBPS/volumes/volume-09/chapter.xhtml').getData().toString('utf8');
+    assert.match(html, /<h1[^>]*id="merge-chapter-2"[^>]*><a id="chapter-2"\/><span>Capítulo 2: A Vila<\/span><\/h1>/);
+    assert.match(html, /<p>Maomao chegou/);
+    assert.doesNotMatch(html, /1\. Índice/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function makeFixture(file, volume, options = {}) {
   const container = '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
   const opf = `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">volume-${volume}</dc:identifier><dc:title>Livro ${volume}</dc:title><dc:language>pt-BR</dc:language></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="image" href="image.svg" media-type="image/svg+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>${options.sourceNavBroken ? '<item id="source-nav" href="source-nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>' : ''}</manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>`;
   const extraStyle = options.repairableMarkup ? '<style type="text/css">:root { .immersive-translate-target-inner { font-family: inherit; } }</style>' : '';
-  const chapter = options.badSourceToc
+  const printedTitles = ['Pedido de Yao', 'A Vila', 'Livro de Kada (Parte 1)', 'Lições Secretas', 'Preparativos'];
+  const chapter = options.printedTocFused
+    ? `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><p>1. Índice</p><p>${printedTitles.map((title, index) => `${index + 7}. Capítulo ${index + 1}: ${title}`).join(' ')}</p><h1>Prólogo</h1><p>Introdução ao livro.</p>${printedTitles.map((title, index) => `<p id="chapter-${index + 1}">Capítulo ${index + 1}: ${title} ${index === 1 ? 'Maomao chegou à vila. '.repeat(20) : 'Texto do capítulo. '.repeat(20)}</p>`).join('')}<img src="image.svg" alt="Imagem"/></body></html>`
+    : options.badSourceToc
     ? `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Livro</title></head><body><p>Table of Contents</p><p>Capítulo 1: O início</p><p>Capítulo 2: A continuação</p><h1>Capítulo 1: O início</h1><p>${'Texto do primeiro capítulo. '.repeat(20)}</p><h1>Capítulo 2: A continuação</h1><p>${'Texto do segundo capítulo. '.repeat(20)}</p><img src="image.svg" alt="Imagem"/></body></html>`
     : `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Capítulo 1</title>${extraStyle}</head><body><h1 id="chapter-1">${options.unaccentedHeading ? 'Capitulo 1' : 'Capítulo 1'}</h1>${options.repairableMarkup ? '<p><h2>Seção preservada</h2><ul><li>Item</li></ul></p>' : `<p>Texto do volume ${volume}</p>`}<img src="image.svg" alt="Imagem"/></body></html>`;
   const ncx = `<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap><navPoint id="chapter-1" playOrder="1"><navLabel><text>${options.badSourceToc ? 'Cover' : 'Capítulo 1'}</text></navLabel><content src="${options.tocUsesFile ? 'chapter.xhtml' : 'chapter.xhtml#chapter-1'}"/></navPoint></navMap></ncx>`;

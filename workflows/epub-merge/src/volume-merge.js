@@ -149,7 +149,7 @@ export function mergeVolumes(precheck, { outputFile, reportFile, title = 'Diári
   for (const source of sourceEpubs) {
     const prefix = `volumes/volume-${String(source.volume).padStart(2, '0')}`;
     const chapterIndex = buildChapterIndex(source.epub, prefix);
-    chapterIndexReport.push({ volume: source.volume, chapters: chapterIndex.detected, skippedSpinePaths: [...chapterIndex.skippedSpinePaths], removedSpinePaths: [...chapterIndex.removedSpinePaths] });
+    chapterIndexReport.push({ volume: source.volume, chapters: chapterIndex.detected, splitHeadings: chapterIndex.splitHeadings, skippedSpinePaths: [...chapterIndex.skippedSpinePaths], removedSpinePaths: [...chapterIndex.removedSpinePaths] });
     const sourceNavPaths = new Set(source.epub.navItems.map((item) => item.fullPath));
     const sourceSpinePaths = new Set(source.epub.spineItems.map((item) => item.fullPath));
     const ids = new Map();
