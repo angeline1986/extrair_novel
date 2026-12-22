@@ -8,7 +8,7 @@ const command = args[0] || "menu";
 function usage() {
   console.log("Uso:");
   console.log("  npm start                     # Abre o menu principal");
-  console.log("  node src/cli.js build:epub   # Gera EPUB a partir de workflows/docx-to-epub/input");
+  console.log("  node src/cli.js build:epub   # Gera EPUB de DOCX/TXT em workflows/docx-to-epub/input");
   console.log("  node src/cli.js help         # Mostra esta ajuda");
 }
 

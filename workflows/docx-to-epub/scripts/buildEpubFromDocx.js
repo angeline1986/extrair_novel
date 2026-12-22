@@ -10,14 +10,13 @@ import {
   cleanText,
 } from "../../../src/io/fileUtils.js";
 import {
-  readDocxText,
-  parseVolumeFromDocx,
-  sortDocxFiles,
-  slugNumber,
+  readVolumeText,
+  parseVolumeFromText,
+  sortVolumeFiles,
 } from "../../../src/io/docxReader.js";
 
 // =====================================================
-// Gera EPUB único a partir dos DOCX do workflow docx-to-epub/input/
+// Gera EPUB único a partir dos DOCX e TXT do workflow docx-to-epub/input/
 // Estrutura esperada:
 // Volume X
 // Capítulo Y: ...
@@ -45,7 +44,7 @@ const IMAGES = path.join(OEBPS, "images");
 // helpers moved to src/io (fileUtils, docxReader)
 
 // =====================================================
-// PARSE DOCX -> VOLUME / CAPÍTULOS
+// PARSE TEXTO -> VOLUME / CAPÍTULOS
 // =====================================================
 
 // =====================================================
@@ -387,12 +386,12 @@ export async function buildEpub() {
     process.exit(1);
   }
 
-  const files = sortDocxFiles(
-    fs.readdirSync(INPUT_DIR).filter(f => f.toLowerCase().endsWith(".docx"))
+  const files = sortVolumeFiles(
+    fs.readdirSync(INPUT_DIR).filter(f => /\.(?:docx|txt)$/i.test(f) && fs.statSync(path.join(INPUT_DIR, f)).isFile())
   );
 
   if (!files.length) {
-    console.error(`❌ Nenhum .docx encontrado em: ${INPUT_DIR}`);
+    console.error(`❌ Nenhum arquivo .docx ou .txt encontrado em: ${INPUT_DIR}`);
     process.exit(1);
   }
 
@@ -415,10 +414,10 @@ export async function buildEpub() {
     const file = files[i];
     const filePath = path.join(INPUT_DIR, file);
 
-    console.log(`📄 Lendo DOCX: ${file}`);
+    console.log(`📄 Lendo ${path.extname(file).slice(1).toUpperCase()}: ${file}`);
 
-    const fullText = await readDocxText(filePath);
-    const volume = parseVolumeFromDocx(file, fullText);
+    const fullText = await readVolumeText(filePath);
+    const volume = parseVolumeFromText(file, fullText);
 
     if (!volume.chapters.length) {
       console.log(`⚠️ Nenhum capítulo detectado em ${file}. Pulando.`);

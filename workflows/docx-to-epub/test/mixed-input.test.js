@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import AdmZip from 'adm-zip';
+import { Document, Packer, Paragraph } from 'docx';
+import { readVolumeText, parseVolumeFromText, sortVolumeFiles } from '../../../src/io/docxReader.js';
+
+const workflowDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const script = path.join(workflowDir, 'scripts/buildEpubFromDocx.js');
+
+test('reads TXT with UTF-8 and UTF-16 byte order marks', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-text-'));
+  try {
+    const utf8 = path.join(dir, 'volume_1.txt');
+    const utf16 = path.join(dir, 'volume_2.txt');
+    fs.writeFileSync(utf8, '\uFEFFVolume 1\r\nCapítulo 1: Começo\r\nTexto.');
+    fs.writeFileSync(utf16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Volume 2\r\nCapítulo 1: Continuação\r\nTexto.', 'utf16le')]));
+    assert.equal(parseVolumeFromText(path.basename(utf8), await readVolumeText(utf8)).chapters[0].title, 'Capítulo 1: Começo');
+    assert.equal(parseVolumeFromText(path.basename(utf16), await readVolumeText(utf16)).title, 'Volume 2');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sorts mixed formats by volume even when filenames contain another number', () => {
+  assert.deepEqual(
+    sortVolumeFiles(['book-2026-volume-10.txt', 'book-2026-volume-2.docx']),
+    ['book-2026-volume-2.docx', 'book-2026-volume-10.txt']
+  );
+});
+
+test('builds one EPUB from mixed TXT and DOCX volumes in numeric order', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-mixed-'));
+  try {
+    const input = path.join(dir, 'workflows/docx-to-epub/input');
+    fs.mkdirSync(input, { recursive: true });
+    fs.writeFileSync(path.join(input, 'volume_1.txt'), 'Volume 1\nCapítulo 1: Abertura\nTexto do TXT.\nCapítulo 2: Próximo passo\nOutro parágrafo.\n');
+    const document = new Document({ sections: [{ children: [
+      new Paragraph('Volume 2'),
+      new Paragraph('Capítulo 1: Retorno'),
+      new Paragraph('Texto do DOCX.')
+    ] }] });
+    fs.writeFileSync(path.join(input, 'volume_2.docx'), await Packer.toBuffer(document));
+
+    const result = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /Lendo TXT: volume_1\.txt/);
+    assert.match(result.stdout, /Lendo DOCX: volume_2\.docx/);
+
+    const epubFile = path.join(dir, 'workflows/docx-to-epub/output/Winter_Field_PTBR_corrigido.epub');
+    const epub = new AdmZip(epubFile);
+    const nav = epub.readAsText('OEBPS/nav.xhtml');
+    assert.ok(nav.indexOf('Volume 1') < nav.indexOf('Volume 2'));
+    assert.match(nav, /Capítulo 1: Abertura/);
+    assert.match(nav, /Capítulo 1: Retorno/);
+    assert.match(epub.readAsText('OEBPS/chapter_0001.xhtml'), /Texto do TXT\./);
+    assert.match(epub.readAsText('OEBPS/chapter_0003.xhtml'), /Texto do DOCX\./);
+    const epubcheck = path.resolve(workflowDir, '../markdown-to-epub/tools/epubcheck-5.4.0/epubcheck.jar');
+    if (fs.existsSync(epubcheck)) {
+      const checked = spawnSync('java', ['-jar', epubcheck, epubFile], { encoding: 'utf8' });
+      assert.equal(checked.status, 0, `${checked.stdout}\n${checked.stderr}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
