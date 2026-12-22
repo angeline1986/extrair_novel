@@ -12,6 +12,7 @@ import {
 import {
   readVolumeText,
   parseVolumeFromText,
+  parseStandaloneChapter,
   sortVolumeFiles,
 } from "../../../src/io/docxReader.js";
 
@@ -25,21 +26,25 @@ import {
 
 const INPUT_DIR = path.join(process.cwd(), "workflows/docx-to-epub/input");
 const COVER_FILE = path.join(process.cwd(), "workflows/docx-to-epub/assets/cover2.jpg");
-
-const OUTPUT_FILE = path.join(
-  process.cwd(),
-  "workflows/docx-to-epub/output/Winter_Field_PTBR_corrigido.epub"
-);
-
-const BOOK_TITLE = "Winter Field";
-const BOOK_AUTHOR = "straewgibl";
-const BOOK_LANGUAGE = "pt-BR";
-const BOOK_ID = uuidv4();
+const BOOK_CONFIG_FILE = path.join(process.cwd(), "workflows/docx-to-epub/assets/book.json");
+const OUTPUT_DIR = path.join(process.cwd(), "workflows/docx-to-epub/output");
 
 const BUILD_DIR = path.join(process.cwd(), "workflows/docx-to-epub/output/.temp");
 const META_INF = path.join(BUILD_DIR, "META-INF");
 const OEBPS = path.join(BUILD_DIR, "OEBPS");
 const IMAGES = path.join(OEBPS, "images");
+
+function bookSettings(chapterMode, chapterCount) {
+  const config = fs.existsSync(BOOK_CONFIG_FILE)
+    ? JSON.parse(fs.readFileSync(BOOK_CONFIG_FILE, "utf8"))
+    : {};
+  const title = config.title || (chapterMode ? `Episódios 1-${chapterCount}` : "Winter Field");
+  const author = config.author ?? (chapterMode ? "" : "straewgibl");
+  const language = config.language || "pt-BR";
+  const safeTitle = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " - ").replace(/\s+/g, " ").trim();
+  const fileName = (config.title || chapterMode) ? `${safeTitle}.epub` : "Winter_Field_PTBR_corrigido.epub";
+  return { title, author, language, id: uuidv4(), outputFile: path.join(OUTPUT_DIR, fileName) };
+}
 
 // helpers moved to src/io (fileUtils, docxReader)
 
@@ -145,18 +150,18 @@ function gerarCover() {
   return true;
 }
 
-function gerarTitlePage() {
+function gerarTitlePage(book) {
   writeFile(
     path.join(OEBPS, "title_page.xhtml"),
     `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
-<title>${escapeHtml(BOOK_TITLE)}</title>
+<title>${escapeHtml(book.title)}</title>
 <link href="stylesheet.css" rel="stylesheet" type="text/css"/>
 </head>
 <body class="title-page">
-<h1>${escapeHtml(BOOK_TITLE)}</h1>
-<h3>${escapeHtml(BOOK_AUTHOR)}</h3>
+<h1>${escapeHtml(book.title)}</h1>
+${book.author ? `<h3>${escapeHtml(book.author)}</h3>` : ""}
 </body>
 </html>`
   );
@@ -215,8 +220,10 @@ ${paragraphsHtml}
 // NAV / NCX / OPF
 // =====================================================
 
-function gerarNav(volumes) {
-  const items = volumes
+function gerarNav(volumes, chaptersOnly = null) {
+  const items = chaptersOnly ? chaptersOnly.map(ch =>
+    `<li><a href="${ch.file}">${escapeHtml(ch.title)}</a></li>`
+  ).join("\n") : volumes
     .map(
       volume => `
 <li>
@@ -250,10 +257,14 @@ ${items}
   );
 }
 
-function gerarTocNcx(volumes) {
+function gerarTocNcx(volumes, book, chaptersOnly = null) {
   let playOrder = 1;
 
-  const navPoints = volumes
+  const navPoints = chaptersOnly ? chaptersOnly.map((ch, index) => `
+<navPoint id="navPoint-c${index + 1}" playOrder="${index + 1}">
+  <navLabel><text>${escapeHtml(ch.title)}</text></navLabel>
+  <content src="${ch.file}"/>
+</navPoint>`).join("\n") : volumes
     .map((volume, vIndex) => {
       const volumeOrder = playOrder++;
 
@@ -283,12 +294,12 @@ function gerarTocNcx(volumes) {
     `<?xml version="1.0" encoding="UTF-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
 <head>
-<meta name="dtb:uid" content="${escapeHtml(BOOK_ID)}"/>
-<meta name="dtb:depth" content="2"/>
+<meta name="dtb:uid" content="${escapeHtml(book.id)}"/>
+<meta name="dtb:depth" content="${chaptersOnly ? 1 : 2}"/>
 <meta name="dtb:totalPageCount" content="0"/>
 <meta name="dtb:maxPageNumber" content="0"/>
 </head>
-<docTitle><text>${escapeHtml(BOOK_TITLE)}</text></docTitle>
+<docTitle><text>${escapeHtml(book.title)}</text></docTitle>
 <navMap>
 ${navPoints}
 </navMap>
@@ -296,7 +307,7 @@ ${navPoints}
   );
 }
 
-function gerarContentOpf(volumes, hasCover) {
+function gerarContentOpf(volumes, hasCover, book, chaptersOnly = null) {
   const manifest = [
     `<item id="stylesheet" href="stylesheet.css" media-type="text/css"/>`,
     `<item id="titlepage" href="title_page.xhtml" media-type="application/xhtml+xml"/>`,
@@ -314,7 +325,12 @@ function gerarContentOpf(volumes, hasCover) {
 
   spine.push(`<itemref idref="titlepage"/>`);
 
-  volumes.forEach((volume, vIndex) => {
+  if (chaptersOnly) {
+    chaptersOnly.forEach(ch => {
+      manifest.push(`<item id="chapter${ch.globalIndex}" href="${ch.file}" media-type="application/xhtml+xml"/>`);
+      spine.push(`<itemref idref="chapter${ch.globalIndex}"/>`);
+    });
+  } else volumes.forEach((volume, vIndex) => {
     manifest.push(
       `<item id="volume${vIndex + 1}" href="${volume.file}" media-type="application/xhtml+xml"/>`
     );
@@ -333,10 +349,10 @@ function gerarContentOpf(volumes, hasCover) {
     `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:title>${escapeHtml(BOOK_TITLE)}</dc:title>
-<dc:creator>${escapeHtml(BOOK_AUTHOR)}</dc:creator>
-<dc:language>${escapeHtml(BOOK_LANGUAGE)}</dc:language>
-<dc:identifier id="BookId">${escapeHtml(BOOK_ID)}</dc:identifier>
+<dc:title>${escapeHtml(book.title)}</dc:title>
+${book.author ? `<dc:creator>${escapeHtml(book.author)}</dc:creator>` : ""}
+<dc:language>${escapeHtml(book.language)}</dc:language>
+<dc:identifier id="BookId">${escapeHtml(book.id)}</dc:identifier>
 <meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, "Z")}</meta>
 </metadata>
 <manifest>
@@ -353,9 +369,9 @@ ${spine.join("\n")}
 // ZIP EPUB
 // =====================================================
 
-function zipEpub() {
+function zipEpub(outputFile) {
   return new Promise((resolve, reject) => {
-    const output = fs.createWriteStream(OUTPUT_FILE);
+    const output = fs.createWriteStream(outputFile);
     const archive = archiver("zip", { zlib: { level: 9 } });
 
     output.on("close", resolve);
@@ -382,8 +398,7 @@ function zipEpub() {
 
 export async function buildEpub() {
   if (!fs.existsSync(INPUT_DIR)) {
-    console.error(`❌ Pasta não encontrada: ${INPUT_DIR}`);
-    process.exit(1);
+    throw new Error(`Pasta não encontrada: ${INPUT_DIR}`);
   }
 
   const files = sortVolumeFiles(
@@ -391,11 +406,21 @@ export async function buildEpub() {
   );
 
   if (!files.length) {
-    console.error(`❌ Nenhum arquivo .docx ou .txt encontrado em: ${INPUT_DIR}`);
-    process.exit(1);
+    throw new Error(`Nenhum arquivo .docx ou .txt encontrado em: ${INPUT_DIR}`);
   }
 
-  ensureDir(path.dirname(OUTPUT_FILE));
+  const sources = [];
+  for (const file of files) {
+    console.log(`📄 Lendo ${path.extname(file).slice(1).toUpperCase()}: ${file}`);
+    const text = await readVolumeText(path.join(INPUT_DIR, file));
+    sources.push({ file, text, chapter: parseStandaloneChapter(file, text) });
+  }
+  const chapterMode = sources.every(source => source.chapter);
+  if (!chapterMode && sources.some(source => source.chapter)) {
+    throw new Error("A pasta contém arquivos de capítulos avulsos e volumes. Separe os formatos para gerar o EPUB.");
+  }
+  const book = bookSettings(chapterMode, sources.length);
+  ensureDir(OUTPUT_DIR);
   cleanDir(BUILD_DIR);
   ensureDir(META_INF);
   ensureDir(OEBPS);
@@ -405,22 +430,27 @@ export async function buildEpub() {
   gerarStylesheet();
 
   const hasCover = gerarCover();
-  gerarTitlePage();
+  gerarTitlePage(book);
 
   const volumes = [];
+  const chaptersOnly = [];
   let globalChapterIndex = 1;
 
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const filePath = path.join(INPUT_DIR, file);
-
-    console.log(`📄 Lendo ${path.extname(file).slice(1).toUpperCase()}: ${file}`);
-
-    const fullText = await readVolumeText(filePath);
-    const volume = parseVolumeFromText(file, fullText);
+  for (const source of sources) {
+    if (chapterMode) {
+      if (!source.chapter.paragraphs.length) {
+        throw new Error(`Capítulo sem texto: ${source.file}`);
+      }
+      const globalIndex = globalChapterIndex++;
+      const file = gerarPaginaCapitulo(source.chapter, globalIndex);
+      chaptersOnly.push({ ...source.chapter, file, globalIndex });
+      console.log(`✅ ${source.chapter.title}`);
+      continue;
+    }
+    const volume = parseVolumeFromText(source.file, source.text);
 
     if (!volume.chapters.length) {
-      console.log(`⚠️ Nenhum capítulo detectado em ${file}. Pulando.`);
+      console.log(`⚠️ Nenhum capítulo detectado em ${source.file}. Pulando.`);
       continue;
     }
 
@@ -441,18 +471,18 @@ export async function buildEpub() {
     console.log(`✅ ${volume.title}: ${volume.chapters.length} capítulos`);
   }
 
-  if (!volumes.length) {
-    console.error("❌ Nenhum volume válido foi gerado.");
-    process.exit(1);
+  if (!volumes.length && !chaptersOnly.length) {
+    throw new Error("Nenhum capítulo válido foi encontrado nos arquivos de entrada.");
   }
 
-  gerarNav(volumes);
-  gerarTocNcx(volumes);
-  gerarContentOpf(volumes, hasCover);
+  gerarNav(volumes, chapterMode ? chaptersOnly : null);
+  gerarTocNcx(volumes, book, chapterMode ? chaptersOnly : null);
+  gerarContentOpf(volumes, hasCover, book, chapterMode ? chaptersOnly : null);
 
-  await zipEpub();
+  await zipEpub(book.outputFile);
 
-  console.log(`\n✅ EPUB gerado com sucesso: ${path.resolve(OUTPUT_FILE)}`);
+  console.log(`\n✅ EPUB gerado com sucesso: ${path.resolve(book.outputFile)}`);
+  return book.outputFile;
 }
 
 export const main = buildEpub;

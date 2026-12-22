@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import AdmZip from 'adm-zip';
 import { Document, Packer, Paragraph } from 'docx';
-import { readVolumeText, parseVolumeFromText, sortVolumeFiles } from '../../../src/io/docxReader.js';
+import { readVolumeText, parseVolumeFromText, parseStandaloneChapter, sortVolumeFiles } from '../../../src/io/docxReader.js';
 
 const workflowDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(workflowDir, 'scripts/buildEpubFromDocx.js');
@@ -31,6 +31,46 @@ test('sorts mixed formats by volume even when filenames contain another number',
     sortVolumeFiles(['book-2026-volume-10.txt', 'book-2026-volume-2.docx']),
     ['book-2026-volume-2.docx', 'book-2026-volume-10.txt']
   );
+});
+
+test('reads a standalone episode with a decomposed accent in the filename', () => {
+  const chapter = parseStandaloneChapter('Episo\u0301dio 1.txt', 'Episódio 1\nPrimeiro parágrafo.\nSegundo parágrafo.');
+  assert.equal(chapter.title, 'Episódio 1');
+  assert.deepEqual(chapter.paragraphs, ['Primeiro parágrafo.', 'Segundo parágrafo.']);
+  assert.equal(parseStandaloneChapter('volume_1.txt', 'Volume 1\nCapítulo 1\nTexto.'), null);
+});
+
+test('builds one EPUB with a flat chapter index and configured book title', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-episodes-'));
+  try {
+    const input = path.join(dir, 'workflows/docx-to-epub/input');
+    const assets = path.join(dir, 'workflows/docx-to-epub/assets');
+    fs.mkdirSync(input, { recursive: true });
+    fs.mkdirSync(assets, { recursive: true });
+    fs.writeFileSync(path.join(assets, 'book.json'), JSON.stringify({ title: 'Obra: STUN-X', author: '', language: 'pt-BR' }));
+    fs.writeFileSync(path.join(input, 'Episódio 2.txt'), 'Episódio 2\nTexto do segundo episódio.\n');
+    fs.writeFileSync(path.join(input, 'Episo\u0301dio 1.txt'), 'Episódio 1\nTexto do primeiro episódio.\n');
+
+    const result = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const epubFile = path.join(dir, 'workflows/docx-to-epub/output/Obra - STUN-X.epub');
+    const epub = new AdmZip(epubFile);
+    const nav = epub.readAsText('OEBPS/nav.xhtml');
+    const opf = epub.readAsText('OEBPS/content.opf');
+    assert.ok(nav.indexOf('Episódio 1') < nav.indexOf('Episódio 2'));
+    assert.doesNotMatch(nav, /Volume 1/);
+    assert.doesNotMatch(opf, /<dc:creator>|id="volume/);
+    assert.match(opf, /<dc:title>Obra: STUN-X<\/dc:title>/);
+    assert.match(epub.readAsText('OEBPS/chapter_0001.xhtml'), /Texto do primeiro episódio/);
+    assert.match(epub.readAsText('OEBPS/chapter_0002.xhtml'), /Texto do segundo episódio/);
+    const epubcheck = path.resolve(workflowDir, '../markdown-to-epub/tools/epubcheck-5.4.0/epubcheck.jar');
+    if (fs.existsSync(epubcheck)) {
+      const checked = spawnSync('java', ['-jar', epubcheck, epubFile], { encoding: 'utf8' });
+      assert.equal(checked.status, 0, `${checked.stdout}\n${checked.stderr}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('builds one EPUB from mixed TXT and DOCX volumes in numeric order', async () => {

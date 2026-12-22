@@ -77,3 +77,22 @@ export function parseVolumeFromText(fileName, fullText) {
 }
 
 export const parseVolumeFromDocx = parseVolumeFromText;
+
+function plainHeading(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+export function parseStandaloneChapter(fileName, fullText) {
+  const fileTitle = path.parse(fileName).name.normalize('NFC');
+  if (/^(?:extras[\s_-]*)?volume[\s_-]*\d+/i.test(plainHeading(fileTitle))) return null;
+  const lines = String(fullText || '').split(/\r?\n/).map(cleanText).filter(Boolean);
+  const firstLine = lines[0] || '';
+  const heading = /^(?:episodio|capitulo|episode|chapter)\s*\d+\b/i;
+  const firstIsHeading = heading.test(plainHeading(firstLine));
+  if (!firstIsHeading && !heading.test(plainHeading(fileTitle))) return null;
+  if (parseVolumeFromText(fileName, fullText).chapters.length > 1) return null;
+  return {
+    title: (firstIsHeading ? firstLine : fileTitle).normalize('NFC'),
+    paragraphs: firstIsHeading ? lines.slice(1) : lines
+  };
+}
