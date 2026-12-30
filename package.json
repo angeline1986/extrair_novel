@@ -16,6 +16,7 @@
     "extract:epub": "node workflows/epub-to-docx/scripts/extractEpubInChapterGroups.cjs",
     "extract:epub:groups": "node workflows/epub-to-docx/scripts/extractEpubInChapterGroups.cjs",
     "build:epub": "node workflows/docx-to-epub/scripts/buildEpubFromDocx.js",
+    "update:epub": "node workflows/docx-to-epub/scripts/updateEpub.js",
     "build:markdown-epub": "node workflows/markdown-to-epub/src/cli.js",
     "test:markdown-epub": "node --test workflows/markdown-to-epub/test/*.node.mjs",
     "analyze:translation": "node workflows/review-translation/scripts/analyzeTranslation.js",

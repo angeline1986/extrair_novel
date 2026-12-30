@@ -18,6 +18,10 @@ export function sortVolumeFiles(files) {
 
 export const sortDocxFiles = sortVolumeFiles;
 
+function stripMarkdownHeading(line) {
+  return line.replace(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/, "$1");
+}
+
 export async function readDocxText(filePath) {
   const result = await mammoth.extractRawText({ path: filePath });
   return result.value || "";
@@ -50,14 +54,15 @@ export function parseVolumeFromText(fileName, fullText) {
   let currentChapter = null;
 
   for (const line of lines) {
-    if (/^Volume\s+\d+/i.test(line) || /^Extras\s+Volume\s+\d+/i.test(line)) {
-      volumeTitle = line;
+    const headingText = stripMarkdownHeading(line);
+    if (/^Volume\s+\d+/i.test(headingText) || /^Extras\s+Volume\s+\d+/i.test(headingText)) {
+      volumeTitle = headingText;
       continue;
     }
 
-    if (/^Cap[ií]tulo\s+\d+/i.test(line)) {
+    if (/^Cap[ií]tulo\s+\d+/i.test(headingText)) {
       if (currentChapter) chapters.push(currentChapter);
-      currentChapter = { title: line, paragraphs: [] };
+      currentChapter = { title: headingText, paragraphs: [] };
       continue;
     }
 
@@ -87,12 +92,13 @@ export function parseStandaloneChapter(fileName, fullText) {
   if (/^(?:extras[\s_-]*)?volume[\s_-]*\d+/i.test(plainHeading(fileTitle))) return null;
   const lines = String(fullText || '').split(/\r?\n/).map(cleanText).filter(Boolean);
   const firstLine = lines[0] || '';
+  const firstHeading = stripMarkdownHeading(firstLine);
   const heading = /^(?:episodio|capitulo|episode|chapter)\s*\d+\b/i;
-  const firstIsHeading = heading.test(plainHeading(firstLine));
+  const firstIsHeading = heading.test(plainHeading(firstHeading));
   if (!firstIsHeading && !heading.test(plainHeading(fileTitle))) return null;
   if (parseVolumeFromText(fileName, fullText).chapters.length > 1) return null;
   return {
-    title: (firstIsHeading ? firstLine : fileTitle).normalize('NFC'),
+    title: (firstIsHeading ? firstHeading : fileTitle).normalize('NFC'),
     paragraphs: firstIsHeading ? lines.slice(1) : lines
   };
 }

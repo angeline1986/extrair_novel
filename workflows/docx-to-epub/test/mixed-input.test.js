@@ -40,6 +40,16 @@ test('reads a standalone episode with a decomposed accent in the filename', () =
   assert.equal(parseStandaloneChapter('volume_1.txt', 'Volume 1\nCapítulo 1\nTexto.'), null);
 });
 
+test('recognizes Markdown chapter headings in TXT files', () => {
+  const chapter = parseStandaloneChapter('capitulo_12.txt', '# Capítulo 12\n\nPrimeiro parágrafo.\n\nSegundo parágrafo.');
+  assert.equal(chapter.title, 'Capítulo 12');
+  assert.deepEqual(chapter.paragraphs, ['Primeiro parágrafo.', 'Segundo parágrafo.']);
+
+  const volume = parseVolumeFromText('volume_1.txt', '# Volume 1\n## Capítulo 1: Abertura\nTexto.');
+  assert.equal(volume.title, 'Volume 1');
+  assert.equal(volume.chapters[0].title, 'Capítulo 1: Abertura');
+});
+
 test('builds one EPUB with a flat chapter index and configured book title', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-episodes-'));
   try {

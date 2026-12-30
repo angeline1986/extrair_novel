@@ -33,6 +33,7 @@ EPUB_WORKFLOW = ROOT / "workflows" / "epub-structuring"
 MARKDOWN_WORKFLOW = ROOT / "workflows" / "markdown-to-epub"
 MARKDOWN_STATE = MARKDOWN_WORKFLOW / "state" / "last-used.json"
 EPUB_MERGE_WORKFLOW = ROOT / "workflows" / "epub-merge"
+DOCX_EPUB_WORKFLOW = ROOT / "workflows" / "docx-to-epub"
 
 
 def supports_color() -> bool:
@@ -106,6 +107,7 @@ def print_quick_guide() -> None:
     print(color("muted", "EPUB: coloque o arquivo em workflows/epub-structuring/input/books/ e escolha 2."))
     print(color("muted", "Markdown: escolha 5 para selecionar uma pasta de capítulos."))
     print(color("muted", "Volumes EPUB: coloque os arquivos em workflows/epub-merge/input/ e escolha 6."))
+    print(color("muted", "Capítulos novos/revisados: escolha 7 para atualizar um EPUB completo."))
     print(color("muted", "O menu lembra os dados do último livro convertido."))
     print(color("muted", "Escolha 4 para ver os EPUBs gerados."))
     print()
@@ -353,6 +355,75 @@ def action_merge_epub_volumes() -> None:
         show_error("Não foi possível unir os volumes. Veja a mensagem acima para o motivo.")
 
 
+def select_epub_for_update(label: str, excluded: Path | None = None) -> Path | None:
+    output_dir = DOCX_EPUB_WORKFLOW / "output"
+    candidates = sorted(
+        (item for item in output_dir.glob("*.epub") if item.is_file() and item.resolve() != excluded),
+        key=lambda item: item.name.casefold(),
+    )
+    print(color("section_secondary", f"● {label}", bold=True))
+    for index, epub in enumerate(candidates, start=1):
+        print(f"  [{index}] {epub.name}")
+    print("  [0] Informar outro caminho")
+    print("  [Enter] Voltar")
+
+    while True:
+        raw = input(color("prompt", "Escolha o EPUB › ", bold=True)).strip()
+        if not raw:
+            return None
+        if raw == "0":
+            raw = input(color("prompt", "Caminho do EPUB › ", bold=True)).strip()
+            if not raw:
+                return None
+        elif raw.isdecimal():
+            index = int(raw)
+            if 1 <= index <= len(candidates):
+                return candidates[index - 1].resolve()
+            show_error("Opção inválida.")
+            continue
+
+        selected = Path(raw).expanduser()
+        if not selected.is_absolute():
+            selected = ROOT / selected
+        selected = selected.resolve()
+        if selected == excluded:
+            show_error("Escolha dois arquivos EPUB diferentes.")
+        elif not selected.is_file() or selected.suffix.lower() != ".epub":
+            show_error(f"EPUB não encontrado: {selected}")
+        else:
+            return selected
+
+
+def action_update_epub_chapters() -> None:
+    base = select_epub_for_update("EPUB completo mais recente (base)")
+    if base is None:
+        return
+    update = select_epub_for_update("EPUB com capítulos novos ou revisados", excluded=base)
+    if update is None:
+        return
+
+    raw_output = input(color("prompt", "Nome ou caminho de saída [automático] › ", bold=True)).strip()
+    command = ["node", str(DOCX_EPUB_WORKFLOW / "scripts" / "updateEpub.js"), str(base), str(update)]
+    if raw_output:
+        output = Path(raw_output).expanduser()
+        if output.parent == Path("."):
+            output = DOCX_EPUB_WORKFLOW / "output" / output
+        elif not output.is_absolute():
+            output = ROOT / output
+        output = output.resolve()
+        if output.suffix.lower() != ".epub":
+            show_error("A saída deve ter extensão .epub.")
+            return
+        if output.exists():
+            show_error(f"A saída já existe: {output}")
+            return
+        command.append(str(output))
+
+    print(color("muted", f"Base: {base.name}"))
+    print(color("muted", f"Atualização: {update.name}"))
+    run_command(command, ROOT, "Atualizando EPUB por capítulos")
+
+
 def action_convert_markdown_to_epub() -> None:
     saved = load_markdown_settings()
     source = select_markdown_directory(saved.get("source", ""))
@@ -520,6 +591,7 @@ def action_list_outputs() -> None:
         ("EPUB estruturado", EPUB_WORKFLOW / "output"),
         ("Volumes unidos", EPUB_MERGE_WORKFLOW / "output"),
         ("Markdown -> EPUB", MARKDOWN_WORKFLOW / "output"),
+        ("DOCX/TXT -> EPUB e atualizações", DOCX_EPUB_WORKFLOW / "output"),
     ]
 
     for label, directory in sections:
@@ -567,6 +639,13 @@ def build_menu() -> tuple[MenuSection, ...]:
                     "Unir volumes EPUB",
                     "Junta vários volumes em um único EPUB",
                     action_merge_epub_volumes,
+                    "item_main",
+                ),
+                MenuItem(
+                    7,
+                    "Atualizar EPUB",
+                    "Substitui capítulos revisados e inclui os novos",
+                    action_update_epub_chapters,
                     "item_main",
                 ),
             ),
