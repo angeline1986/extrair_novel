@@ -123,6 +123,32 @@ Os fluxos de tradução e análise devem ser executados pelos comandos `npm run 
 - `xlsx`: relatórios de análise
 - `uuid`: identificadores de EPUB
 
+## Marcos de mudanças e rollback
+
+### 19/12/2026 — Sumário EPUB organizado por volumes
+
+O commit `499dc0c`, na branch `feature/markdown-to-epub`, preserva os agrupamentos por volumes e partes nos índices NAV e NCX e valida sua hierarquia e ordem. A mudança passou nos 163 testes do workflow. O EPUB verificado manteve 564 capítulos em 13 grupos (volumes 1 a 12 e extra 8.5), sem erros ou avisos no EPUBCheck.
+
+As tags anotadas abaixo foram publicadas no remoto `origin`:
+
+| Referência | Tag | Commit |
+| --- | --- | --- |
+| Estado anterior à mudança | `rollback/2026-12-19-before-volume-toc` | `ce971e2` |
+| Marco da correção dos volumes | `milestone/2026-12-19-volume-toc` | `499dc0c` |
+
+Para desfazer somente essa mudança, com as alterações locais já salvas em commit ou stash:
+
+```bash
+git fetch origin --tags
+git switch feature/markdown-to-epub
+git revert 499dc0c
+git push origin feature/markdown-to-epub
+```
+
+O `git revert` cria um novo commit que desfaz a correção, preservando o histórico compartilhado. Os EPUBs já gerados não são alterados por esse comando.
+
+Detalhes do processamento e da compatibilidade com Kindle estão no [README do workflow de estruturação EPUB](workflows/epub-structuring/README.md).
+
 ## Licença
 
 ISC
