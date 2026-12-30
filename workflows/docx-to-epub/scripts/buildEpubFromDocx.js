@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import archiver from "archiver";
 import { v4 as uuidv4 } from "uuid";
+import { marked } from "marked";
 import {
   ensureDir,
   cleanDir,
@@ -120,6 +121,23 @@ p {
   margin-top: 1em;
   margin-bottom: 1.5em;
 }
+
+blockquote {
+  border-left: 0.2em solid #aaa;
+  margin: 0.8em 1em;
+  padding-left: 0.8em;
+}
+
+blockquote p {
+  text-indent: 0;
+}
+
+.scene-break {
+  border: 0;
+  border-top: 1px solid #aaa;
+  margin: 1.5em auto;
+  width: 40%;
+}
 `
   );
 }
@@ -191,12 +209,39 @@ function gerarPaginaVolume(volume, volumeIndex) {
   return fileName;
 }
 
-function gerarPaginaCapitulo(chapter, globalIndex) {
+function renderChapterParagraphs(paragraphs, markdown) {
+  if (!markdown) return paragraphs.map(p => `<p>${escapeHtml(p)}</p>`).join("\n");
+
+  const blocks = [];
+  let quoteParagraphs = [];
+  const renderInline = text => marked.parseInline(escapeHtml(text), { async: false });
+  const finishQuote = () => {
+    if (!quoteParagraphs.length) return;
+    blocks.push(`<blockquote>\n${quoteParagraphs.map(p => `<p>${renderInline(p)}</p>`).join("\n")}\n</blockquote>`);
+    quoteParagraphs = [];
+  };
+
+  for (const paragraph of paragraphs) {
+    if (/^>/.test(paragraph)) {
+      const quoted = paragraph.replace(/^>\s?/, "");
+      if (quoted) quoteParagraphs.push(quoted);
+      continue;
+    }
+    finishQuote();
+    if (/^(?:\*\s*){3,}$/.test(paragraph)) {
+      blocks.push('<hr class="scene-break"/>');
+    } else {
+      blocks.push(`<p>${renderInline(paragraph)}</p>`);
+    }
+  }
+  finishQuote();
+  return blocks.join("\n");
+}
+
+function gerarPaginaCapitulo(chapter, globalIndex, markdown = false) {
   const fileName = `chapter_${String(globalIndex).padStart(4, "0")}.xhtml`;
 
-  const paragraphsHtml = chapter.paragraphs
-    .map(p => `<p>${escapeHtml(p)}</p>`)
-    .join("\n");
+  const paragraphsHtml = renderChapterParagraphs(chapter.paragraphs, markdown);
 
   writeFile(
     path.join(OEBPS, fileName),
@@ -442,7 +487,7 @@ export async function buildEpub() {
         throw new Error(`Capítulo sem texto: ${source.file}`);
       }
       const globalIndex = globalChapterIndex++;
-      const file = gerarPaginaCapitulo(source.chapter, globalIndex);
+      const file = gerarPaginaCapitulo(source.chapter, globalIndex, path.extname(source.file).toLowerCase() === '.txt');
       chaptersOnly.push({ ...source.chapter, file, globalIndex });
       console.log(`✅ ${source.chapter.title}`);
       continue;
@@ -458,7 +503,7 @@ export async function buildEpub() {
 
     volume.chapters = volume.chapters.map(chapter => {
       const globalIndex = globalChapterIndex++;
-      const chapterFile = gerarPaginaCapitulo(chapter, globalIndex);
+      const chapterFile = gerarPaginaCapitulo(chapter, globalIndex, path.extname(source.file).toLowerCase() === '.txt');
 
       return {
         ...chapter,

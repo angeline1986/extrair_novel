@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import archiver from 'archiver';
 import AdmZip from 'adm-zip';
 import * as cheerio from 'cheerio';
@@ -8,6 +9,7 @@ import * as cheerio from 'cheerio';
 const OPF = 'OEBPS/content.opf';
 const NAV = 'OEBPS/nav.xhtml';
 const NCX = 'OEBPS/toc.ncx';
+const BOOK_CONFIG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets/book.json');
 
 function xml(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -60,7 +62,14 @@ function readBook(file) {
   if (!chapters.size) throw new Error(`Nenhum capítulo reconhecido em ${file}`);
   const title = $opf('metadata > dc\\:title').first().text().trim();
   const language = $opf('metadata > dc\\:language').first().text().trim();
-  return { file, zip, $opf, manifest, chapters, chapterIds, title, language };
+  const author = $opf('metadata > dc\\:creator').first().text().trim();
+  return { file, zip, $opf, manifest, chapters, chapterIds, title, language, author };
+}
+
+function configuredAuthor(title) {
+  if (!fs.existsSync(BOOK_CONFIG)) return '';
+  const settings = JSON.parse(fs.readFileSync(BOOK_CONFIG, 'utf8'));
+  return settings.title === title ? String(settings.author || '').trim() : '';
 }
 
 function outputChapterPath(number) {
@@ -210,6 +219,7 @@ export async function updateEpub(baseFile, updateFile, outputFile) {
   const base = readBook(baseFile);
   const update = readBook(updateFile);
   if (base.title !== update.title || base.language !== update.language) throw new Error('Os EPUBs têm título ou idioma diferentes');
+  const author = base.author || update.author || configuredAuthor(base.title);
   const merged = new Map(base.chapters);
   for (const [number, chapter] of update.chapters) merged.set(number, chapter);
   const numbers = [...merged.keys()].sort((a, b) => a - b);
@@ -234,6 +244,20 @@ export async function updateEpub(baseFile, updateFile, outputFile) {
     entries.set(outputChapterPath(chapter.number), Buffer.from(html));
   }
   const $opf = base.$opf;
+  if (author) {
+    const creator = $opf('metadata > dc\\:creator').first();
+    if (creator.length) creator.text(author);
+    else $opf('metadata > dc\\:title').first().after(`<dc:creator>${xml(author)}</dc:creator>`);
+    const titlePage = [...base.manifest.values()].find(item => item.href === 'title_page.xhtml');
+    if (titlePage) {
+      const entry = base.zip.getEntry(titlePage.fullPath);
+      const $page = cheerio.load(entry.getData().toString('utf8'), { xmlMode: true, decodeEntities: false });
+      const heading = $page('body.title-page h3').first();
+      if (heading.length) heading.text(author);
+      else $page('body.title-page').append(`<h3>${xml(author)}</h3>`);
+      entries.set(titlePage.fullPath, Buffer.from($page.xml()));
+    }
+  }
   for (const item of $opf('manifest > item').toArray()) if (base.chapterIds.has($opf(item).attr('id'))) $opf(item).remove();
   for (const ref of $opf('spine > itemref').toArray()) if (base.chapterIds.has($opf(ref).attr('idref'))) $opf(ref).remove();
   const usedIds = new Set($opf('manifest > item').toArray().map(item => $opf(item).attr('id')));

@@ -83,6 +83,39 @@ test('builds one EPUB with a flat chapter index and configured book title', () =
   }
 });
 
+test('renders Markdown formatting in TXT chapters as XHTML', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-markdown-'));
+  try {
+    const input = path.join(dir, 'workflows/docx-to-epub/input');
+    const assets = path.join(dir, 'workflows/docx-to-epub/assets');
+    fs.mkdirSync(input, { recursive: true });
+    fs.mkdirSync(assets, { recursive: true });
+    fs.writeFileSync(path.join(assets, 'book.json'), JSON.stringify({ title: 'Livro Markdown', language: 'pt-BR' }));
+    fs.writeFileSync(path.join(input, 'capitulo_12.txt'), '# Capítulo 12\n\n*Pensamento* e **ênfase**.\n\n> Primeira fala.\n>\n> Segunda fala.\n\n* * *\n\nTexto depois da cena.\n');
+    fs.writeFileSync(path.join(input, 'capitulo_13.txt'), '# Capítulo 13\n\nContinuação.\n');
+
+    const result = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const epubFile = path.join(dir, 'workflows/docx-to-epub/output/Livro Markdown.epub');
+    const epub = new AdmZip(epubFile);
+    const chapter = epub.readAsText('OEBPS/chapter_0001.xhtml');
+    assert.match(chapter, /<em>Pensamento<\/em> e <strong>ênfase<\/strong>/);
+    assert.match(chapter, /<blockquote>\s*<p>Primeira fala\.<\/p>\s*<p>Segunda fala\.<\/p>\s*<\/blockquote>/);
+    assert.match(chapter, /<hr class="scene-break"\/>/);
+    assert.ok(chapter.indexOf('Pensamento') < chapter.indexOf('Primeira fala.') && chapter.indexOf('Primeira fala.') < chapter.indexOf('Texto depois da cena.'));
+    assert.doesNotMatch(chapter, /\*Pensamento\*|\*\*ênfase\*\*|&gt; Primeira fala|\* \* \*/);
+    const nav = epub.readAsText('OEBPS/nav.xhtml');
+    assert.ok(nav.indexOf('chapter_0001.xhtml') < nav.indexOf('chapter_0002.xhtml'));
+    const epubcheck = path.resolve(workflowDir, '../markdown-to-epub/tools/epubcheck-5.4.0/epubcheck.jar');
+    if (fs.existsSync(epubcheck)) {
+      const checked = spawnSync('java', ['-jar', epubcheck, epubFile], { encoding: 'utf8' });
+      assert.equal(checked.status, 0, `${checked.stdout}\n${checked.stderr}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('builds one EPUB from mixed TXT and DOCX volumes in numeric order', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-to-epub-mixed-'));
   try {

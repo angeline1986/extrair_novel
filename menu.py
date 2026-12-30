@@ -395,6 +395,7 @@ def select_epub_for_update(label: str, excluded: Path | None = None) -> Path | N
 
 
 def action_update_epub_chapters() -> None:
+    print(color("muted", "Escolha o EPUB completo e depois o lote novo/revisado. A geração começa após definir a saída."))
     base = select_epub_for_update("EPUB completo mais recente (base)")
     if base is None:
         return
@@ -402,7 +403,7 @@ def action_update_epub_chapters() -> None:
     if update is None:
         return
 
-    raw_output = input(color("prompt", "Nome ou caminho de saída [automático] › ", bold=True)).strip()
+    raw_output = input(color("prompt", "Nome ou caminho de saída [Enter = automático e iniciar] › ", bold=True)).strip()
     command = ["node", str(DOCX_EPUB_WORKFLOW / "scripts" / "updateEpub.js"), str(base), str(update)]
     if raw_output:
         output = Path(raw_output).expanduser()
